@@ -1,7 +1,7 @@
 // Screen 6 — Dispute Tracker: what did I send, when, when must they answer, what happened.
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { api, errorMessage } from '@/lib/api';
 import { openPdf } from '@/lib/files';
 import { useApi } from '@/lib/hooks';
@@ -19,33 +19,39 @@ interface Tracker {
 export function DisputeCard({ d }: { d: DisputeView }) {
   const [basis, setBasis] = useState(false);
   const steps = d.timeline.at(-1)?.steps ?? [];
+  const open = () => router.push({ pathname: '/dispute/[id]', params: { id: d.id } });
   return (
-    <Card testID={`dispute-${d.id}`} onPress={() => router.push({ pathname: '/dispute/[id]', params: { id: d.id } })} accessibilityLabel={`${d.item}, ${d.recipient}. ${d.status_line}`}>
-      <Row style={{ alignItems: 'flex-start', gap: space.md }}>
-        {d.ring ? <ProgressRing ring={d.ring} size={92} /> : null}
-        <Stack gap={4} style={{ flex: 1 }}>
-          <T variant="subheading">{d.item}</T>
-          <T variant="small" tone="secondary">To {d.recipient} · {d.strategy_label}{d.round > 1 ? ` · round ${d.round}` : ''}</T>
-          <Badge
-            label={d.status_line}
-            tone={d.status === 'closed_removed' ? 'green' : d.ring?.state === 'approaching' || d.ring?.state === 'due_today' ? 'amber' : d.status === 'round2_available' ? 'navy' : 'muted'}
-          />
-          {d.ring && d.ring.state !== 'passed' ? <T variant="small">{d.ring.caption}</T> : null}
-          {d.ring?.state === 'passed' ? <T variant="small">Deadline passed — record what you heard, or draft round 2.</T> : null}
-        </Stack>
-      </Row>
-      <Row wrap>
-        {steps.map((s) => (
-          <Badge key={s.key} label={`${s.label}${s.date ? ` · ${s.date}` : ''}`} tone={s.state === 'done' ? 'green' : 'muted'} icon={s.state === 'done' ? 'check' : undefined} />
-        ))}
-      </Row>
+    <Card testID={`dispute-${d.id}`}>
+      {/* The header is the tap target; the "how we counted" toggle sits outside it (no nested buttons). */}
+      <Pressable accessibilityRole="button" accessibilityLabel={`${d.item}, ${d.recipient}. ${d.status_line}. ${d.ring?.a11y ?? ''}`} onPress={open}
+        style={({ pressed }) => [{ gap: space.sm }, pressed && { opacity: 0.85 }]}>
+        <Row style={{ alignItems: 'flex-start', gap: space.md }}>
+          {d.ring ? <ProgressRing ring={d.ring} size={92} /> : null}
+          <Stack gap={4} style={{ flex: 1 }}>
+            <T variant="subheading">{d.item}</T>
+            <T variant="small" tone="secondary">To {d.recipient} · {d.strategy_label}{d.round > 1 ? ` · round ${d.round}` : ''}</T>
+            <Badge
+              label={d.status_line}
+              tone={d.status === 'closed_removed' ? 'green' : d.ring?.state === 'approaching' || d.ring?.state === 'due_today' ? 'amber' : d.status === 'round2_available' ? 'navy' : 'muted'}
+            />
+            {d.ring && d.ring.state !== 'passed' ? <T variant="small">{d.ring.caption}</T> : null}
+            {d.ring?.state === 'passed' ? <T variant="small">Deadline passed — record what you heard, or draft round 2.</T> : null}
+          </Stack>
+        </Row>
+        <Row wrap>
+          {steps.map((s) => (
+            <Badge key={s.key} label={`${s.label}${s.date ? ` · ${s.date}` : ''}`} tone={s.state === 'done' ? 'green' : 'muted'} icon={s.state === 'done' ? 'check' : undefined} />
+          ))}
+        </Row>
+        {d.actions.draft_round2 || d.actions.confirm_no_response ? <Badge label="Round 2 ready to draft" tone="navy" icon="corner-up-right" /> : null}
+      </Pressable>
       {d.ring ? (
         <View>
           <Button label={basis ? 'Hide how we counted' : 'How we counted this →'} variant="quiet" full={false} onPress={() => setBasis((b) => !b)} />
           {basis ? <T variant="small" tone="secondary">{d.ring.basis}</T> : null}
         </View>
       ) : null}
-      {d.actions.draft_round2 || d.actions.confirm_no_response ? <Badge label="Round 2 ready to draft" tone="navy" icon="corner-up-right" /> : null}
+      <Button label="Open" variant="secondary" onPress={open} />
     </Card>
   );
 }

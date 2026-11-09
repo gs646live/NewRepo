@@ -853,7 +853,7 @@ export async function disputeView(q: Db, ctx: Ctx, d: DisputeRow, opts: { withHi
     strategy: d.strategy,
     strategy_label: STRATEGY_LABELS[d.strategy],
     status: d.status,
-    status_line: statusLine(d, lastOutcome, today),
+    status_line: d.status === 'round2_available' && pendingNext ? 'Round 2 letter ready to mail' : statusLine(d, lastOutcome, today),
     round: d.current_round,
     mailed_date: d.mailed_date,
     response_due_date: d.response_due_date,

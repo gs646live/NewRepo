@@ -3,7 +3,7 @@
 
 import Feather from '@expo/vector-icons/Feather';
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { fonts, radius, space, usePalette } from '@/theme/tokens';
 import type { Ring, TimelineStep } from '@/lib/types';
@@ -145,12 +145,17 @@ export function MailingChecklist({ sections }: { sections: Array<{ title: string
   );
 }
 
+// Decorative images are hidden from screen readers (VoiceOver, and aria-hidden on the web).
+const DECORATIVE = Platform.OS === 'web'
+  ? ({ 'aria-hidden': true } as Record<string, unknown>)
+  : { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const };
+
 export function Illustration({ kind, size = 120 }: { kind: 'envelope' | 'calendar' | 'folder' | 'chat'; size?: number }) {
   const p = usePalette();
   const s = p.navy;
   const f = p.navySoft;
   return (
-    <Svg width={size} height={size} viewBox="0 0 120 120" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <Svg width={size} height={size} viewBox="0 0 120 120" {...DECORATIVE}>
       <Circle cx="60" cy="60" r="56" fill={f} />
       {kind === 'envelope' && (
         <>

@@ -1,7 +1,6 @@
 // Settings: details, reminders, report files, export, deletion. Export and deletion are self-serve —
 // leaving never requires asking permission.
 import Constants from 'expo-constants';
-import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Platform, View } from 'react-native';
@@ -16,6 +15,7 @@ interface ReportRow { id: string; bureau_name: string; report_date_label: string
 
 async function registerPush(): Promise<string | null> {
   if (Platform.OS === 'web') return null;
+  const Notifications = await import('expo-notifications');
   const perm = await Notifications.requestPermissionsAsync();
   if (!perm.granted) return null;
   const projectId = (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId;

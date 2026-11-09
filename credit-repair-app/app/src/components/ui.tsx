@@ -23,6 +23,13 @@ export type IconName = keyof typeof Feather.glyphMap;
 
 type Tone = 'ink' | 'secondary' | 'tertiary' | 'navy' | 'green' | 'amber' | 'red' | 'onNavy';
 
+/** True for children that are only text — "a", 3, or ["Draft ", version, " for review"]. Those
+ *  must sit inside <Text>: React Native crashes on bare strings inside a <View>. */
+function isTextual(c: ReactNode): boolean {
+  if (typeof c === 'string' || typeof c === 'number') return true;
+  return Array.isArray(c) && c.length > 0 && c.every((x) => typeof x === 'string' || typeof x === 'number' || x === null || x === undefined || x === false);
+}
+
 function toneColor(p: Palette, tone: Tone) {
   return { ink: p.ink, secondary: p.inkSecondary, tertiary: p.inkTertiary, navy: p.navy, green: p.green, amber: p.amber, red: p.red, onNavy: p.onNavy }[tone];
 }
@@ -114,6 +121,7 @@ export function Card({ children, style, tone = 'surface', onPress, accessibility
   const p = usePalette();
   const bg = { surface: p.surface, navy: p.navySoft, green: p.greenSoft, amber: p.amberSoft, muted: p.surfaceMuted, red: p.redSoft }[tone];
   const base = [styles.card, { backgroundColor: bg, borderColor: p.border, shadowColor: p.shadow }, style];
+  if (isTextual(children)) children = <T>{children}</T>;
   if (!onPress) return <View style={base} testID={testID}>{children}</View>;
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel} testID={testID}
@@ -311,7 +319,7 @@ export function Banner({ children, tone = 'navy', icon, title, testID }: { child
       {icon ? <Feather name={icon} size={20} color={fg} style={{ marginTop: 2 }} /> : null}
       <View style={{ flex: 1, gap: 4 }}>
         {title ? <T variant="subheading">{title}</T> : null}
-        {typeof children === 'string' ? <T variant="small">{children}</T> : children}
+        {isTextual(children) ? <T variant="small">{children}</T> : children}
       </View>
     </View>
   );
