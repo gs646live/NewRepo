@@ -109,6 +109,7 @@ account.get('/me', async (c) => {
       blocked_state: blocked,
       legal_versions: CURRENT_VERSIONS,
       contract_signed_at: u.contract_signed_at,
+      cancel_deadline_label: u.contract_signed_at ? formatInstant(threeDayCancelDeadline(u.contract_signed_at, u.timezone).deadline, u.timezone) : null,
     },
     entitlements: { can_create: ent.canCreate, can_track: ent.canTrack, can_export: ent.canExport, reason: ent.reason, access_until: ent.accessUntil },
     subscription: sub

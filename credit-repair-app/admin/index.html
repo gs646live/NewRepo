@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Support Console</title>
+<style>
+  :root { --bg:#FAF8F5; --surface:#fff; --ink:#1B2430; --ink2:#4A5565; --border:#E3DED6; --navy:#123A5F; --navySoft:#E7EEF5; --green:#2F7A55; --greenSoft:#E5F2EA; --amber:#9A5B0B; --amberSoft:#FBF0DC; --red:#B42318; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#11161D; --surface:#1A212B; --ink:#ECEFF3; --ink2:#B9C1CC; --border:#2E3845; --navy:#7FB2E5; --navySoft:#1E3247; --green:#7CCB9F; --greenSoft:#173326; --amber:#F0B45C; --amberSoft:#3A2A12; --red:#FF8A80; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  header { display:flex; gap:12px; align-items:center; padding:12px 20px; border-bottom:1px solid var(--border); background:var(--surface); position:sticky; top:0; }
+  header h1 { font-size:18px; margin:0 auto 0 0; }
+  nav button, button { font:inherit; border:1.5px solid var(--navy); color:var(--navy); background:var(--surface); border-radius:10px; padding:8px 14px; cursor:pointer; min-height:40px; }
+  nav button.active, button.primary { background:var(--navy); color:var(--surface); }
+  button.danger { border-color:var(--red); color:var(--red); }
+  main { max-width:1100px; margin:0 auto; padding:20px; display:grid; gap:16px; }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; display:grid; gap:10px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  input, textarea, select { font:inherit; color:var(--ink); background:var(--surface); border:1.5px solid var(--border); border-radius:10px; padding:8px 10px; min-height:40px; }
+  textarea { width:100%; min-height:110px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--ink2); font-weight:600; }
+  tr.click { cursor:pointer; } tr.click:hover { background:var(--navySoft); }
+  .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:13px; font-weight:600; background:var(--navySoft); color:var(--navy); }
+  .pill.amber { background:var(--amberSoft); color:var(--amber); } .pill.green { background:var(--greenSoft); color:var(--green); }
+  .msg { border-radius:12px; padding:10px 12px; border:1px solid var(--border); }
+  .msg.staff { background:var(--navySoft); } .msg.system { background:var(--amberSoft); }
+  .muted { color:var(--ink2); font-size:14px; }
+  .error { color:var(--red); }
+  pre { white-space:pre-wrap; font-size:13px; background:var(--bg); padding:10px; border-radius:10px; margin:0; }
+  h2 { font-size:18px; margin:0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Support Console</h1>
+  <nav class="row" id="nav" hidden>
+    <button data-view="queue" class="active">Support queue</button>
+    <button data-view="users">User lookup</button>
+    <button data-view="content">Content</button>
+    <button data-view="outbox">Email outbox</button>
+    <button id="signout">Sign out</button>
+  </nav>
+</header>
+<main id="app"></main>
+<script>
+// Staff-only console for the Credit Repair App (06-MVP-BUILD-PLAN Phase 1 #11 "Admin basics").
+// Staff are Supabase users listed in app.staff. Least privilege: no report contents unless the
+// customer attached a report to a support conversation; every lookup is audited server-side.
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LOCAL_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0';
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const cfg = {
+  url: store.get('sc_url') || (location.port === '8080' || location.pathname.startsWith('/admin') ? `${location.origin}/supabase` : 'http://127.0.0.1:54321'),
+  anon: store.get('sc_anon') || LOCAL_ANON,
+};
+let token = sessionStorage.getItem('sc_token');
+
+async function call(path, opts = {}) {
+  const res = await fetch(`${cfg.url}/functions/v1/api${path}`, {
+    method: opts.method || (opts.body ? 'POST' : 'GET'),
+    headers: { apikey: cfg.anon, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json?.error?.message || `HTTP ${res.status}`);
+  return json;
+}
+
+function signIn() {
+  $('#nav').hidden = true;
+  $('#app').innerHTML = `
+    <div class="card" style="max-width:420px">
+      <h2>Staff sign in</h2>
+      <label class="muted">Supabase URL <input id="u" value="${esc(cfg.url)}" style="width:100%"></label>
+      <label class="muted">Anon key <input id="k" value="${esc(cfg.anon)}" style="width:100%"></label>
+      <input id="e" type="email" placeholder="Email" autocomplete="username">
+      <input id="p" type="password" placeholder="Password" autocomplete="current-password">
+      <button class="primary" id="go">Sign in</button>
+      <div id="err" class="error"></div>
+      <p class="muted">Only accounts listed in <code>app.staff</code> can use this console.</p>
+    </div>`;
+  $('#go').onclick = async () => {
+    cfg.url = $('#u').value.trim().replace(/\/$/, ''); cfg.anon = $('#k').value.trim();
+    store.set('sc_url', cfg.url); store.set('sc_anon', cfg.anon);
+    const res = await fetch(`${cfg.url}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: cfg.anon, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('#e').value, password: $('#p').value }) });
+    const json = await res.json();
+    if (!json.access_token) return ($('#err').textContent = json.error_description || json.msg || 'Sign in failed');
+    token = json.access_token; sessionStorage.setItem('sc_token', token);
+    try { const me = await call('/admin/me'); start(me.staff); } catch (e) { $('#err').textContent = e.message; }
+  };
+}
+
+function start(staff) {
+  $('#nav').hidden = false;
+  document.querySelectorAll('#nav [data-view]').forEach((b) => (b.onclick = () => show(b.dataset.view)));
+  $('#signout').onclick = () => { sessionStorage.removeItem('sc_token'); token = null; signIn(); };
+  document.title = `Support Console — ${staff.display_name}`;
+  show('queue');
+}
+
+function setActive(view) { document.querySelectorAll('#nav [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view)); }
+
+async function show(view, arg) {
+  setActive(view);
+  const app = $('#app');
+  app.innerHTML = '<div class="card muted">Loading…</div>';
+  try {
+    if (view === 'queue') return renderQueue(arg || 'open');
+    if (view === 'thread') return renderThread(arg);
+    if (view === 'users') return renderUsers(arg);
+    if (view === 'content') return renderContent();
+    if (view === 'outbox') return renderOutbox();
+  } catch (e) { app.innerHTML = `<div class="card error">${esc(e.message)}</div>`; }
+}
+
+async function renderQueue(status) {
+  const { threads } = await call(`/admin/support?status=${status}`);
+  $('#app').innerHTML = `
+    <div class="card">
+      <div class="row"><h2 style="margin-right:auto">Support queue</h2>
+        ${['open', 'answered', 'closed', 'complaints', 'all'].map((s) => `<button data-s="${s}" class="${s === status ? 'primary' : ''}">${s}</button>`).join('')}</div>
+      <p class="muted">Target: a human reply within 1 business day. Overdue threads are marked.</p>
+      <table><thead><tr><th>Customer</th><th>Subject</th><th>Topic</th><th>Last message</th><th>First reply due</th></tr></thead><tbody>
+      ${threads.map((t) => `<tr class="click" data-id="${t.id}"><td>${esc(t.email)}</td><td>${esc(t.subject)} ${t.is_complaint ? '<span class="pill amber">complaint</span>' : ''}</td><td>${esc(t.topic)}</td><td>${esc(t.last)} ${t.waiting_on_us ? '<span class="pill">waiting on us</span>' : ''}</td><td>${t.first_response_due ? esc(t.first_response_due) : '<span class="pill green">answered</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing here.</td></tr>'}
+      </tbody></table>
+    </div>`;
+  document.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => renderQueue(b.dataset.s)));
+  document.querySelectorAll('tr[data-id]').forEach((r) => (r.onclick = () => show('thread', r.dataset.id)));
+}
+
+async function renderThread(id) {
+  const { thread, messages, context } = await call(`/admin/support/${id}`);
+  $('#app').innerHTML = `
+    <div class="card">
+      <div class="row"><h2 style="margin-right:auto">${esc(thread.subject)}</h2><span class="pill">${esc(thread.topic)}</span><span class="pill">${esc(thread.status)}</span></div>
+      <div class="row muted">Customer: ${esc(thread.user_email)} <button id="lookup">Open customer</button></div>
+      ${Object.keys(context).length ? `<div><strong>Attached by the customer</strong><pre>${esc(JSON.stringify(context, null, 2))}</pre></div>` : '<p class="muted">No dispute, letter, or report attached.</p>'}
+      ${messages.map((m) => `<div class="msg ${m.author_type}"><div class="muted">${esc(m.author_type === 'staff' ? m.author_name : m.author_type === 'system' ? 'Automatic message' : 'Customer')} · ${esc(m.at)}</div><div>${esc(m.body).replace(/\n/g, '<br>')}</div></div>`).join('')}
+      <textarea id="reply" placeholder="Write a reply. Plain English, no promises about outcomes. Never discourage or delay a cancellation."></textarea>
+      <div class="row"><button class="primary" id="send">Send reply</button>
+        <button id="complaint">${thread.is_complaint ? 'Unmark complaint' : 'Mark as complaint'}</button>
+        <button id="close">Close thread</button><button id="back">Back to queue</button></div>
+      <div id="err" class="error"></div>
+    </div>`;
+  $('#send').onclick = async () => { try { await call(`/admin/support/${id}/reply`, { body: { body: $('#reply').value } }); renderThread(id); } catch (e) { $('#err').textContent = e.message; } };
+  $('#complaint').onclick = async () => { await call(`/admin/support/${id}/status`, { body: { is_complaint: !thread.is_complaint } }); renderThread(id); };
+  $('#close').onclick = async () => { await call(`/admin/support/${id}/status`, { body: { status: 'closed' } }); show('queue'); };
+  $('#back').onclick = () => show('queue');
+  $('#lookup').onclick = () => show('users', thread.user_email);
+}
+
+async function renderUsers(email) {
+  $('#app').innerHTML = `
+    <div class="card"><h2>User lookup</h2>
+      <div class="row"><input id="q" type="email" placeholder="customer@email.com" value="${esc(email || '')}" style="flex:1"><button class="primary" id="find">Find</button></div>
+      <p class="muted">Shows account, billing, and dispute/letter metadata only — never report contents. Every lookup is audited.</p></div>
+    <div id="result"></div>`;
+  $('#find').onclick = () => lookup($('#q').value.trim());
+  if (email) lookup(email);
+}
+
+async function lookup(email) {
+  const out = $('#result');
+  out.innerHTML = '<div class="card muted">Searching…</div>';
+  try {
+    const d = await call(`/admin/users?email=${encodeURIComponent(email)}`);
+    if (!d.user) return (out.innerHTML = '<div class="card muted">No account with that email.</div>');
+    const s = d.subscription;
+    out.innerHTML = `
+      <div class="card"><h2>${esc(d.user.email)}</h2>
+        <div class="row muted">Created ${esc(d.user.created)} · ${esc(d.user.account_status)} · state ${esc(d.user.state || '—')} · ${esc(d.user.timezone)}</div>
+        <div class="row"><button id="resend">Resend contract & disclosure</button></div></div>
+      <div class="card"><h2>Subscription</h2>${s ? `<pre>${esc(JSON.stringify(s, null, 2))}</pre>` : '<p class="muted">No plan.</p>'}
+        ${s && s.guarantee_claim_at && !s.guarantee_outcome ? `
+          <div><strong>90-day guarantee claim</strong> filed ${esc(s.guarantee_claim_at)}: ${esc(s.guarantee_claim_note || '')}</div>
+          <textarea id="gnote" placeholder="Plain-English note to the customer (required to deny)"></textarea>
+          <div class="row"><button class="primary" id="approve">Approve refund</button><button class="danger" id="deny">Deny with explanation</button></div>` : ''}
+      </div>
+      <div class="card"><h2>Charges</h2><table><tr><th>Date</th><th>Amount</th><th>Period</th><th>Status</th></tr>
+        ${d.charges.map((c) => `<tr><td>${esc(c.charged_at)}</td><td>${esc(c.amount)}</td><td>${esc(c.period_start)} – ${esc(c.period_end)}</td><td>${esc(c.status)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None</td></tr>'}</table></div>
+      <div class="card"><h2>Disputes</h2><table><tr><th>Item</th><th>Bureau</th><th>To</th><th>Strategy</th><th>Status</th><th>Round</th><th>Mailed</th><th>Due</th></tr>
+        ${d.disputes.map((x) => `<tr><td>${esc(x.item)}</td><td>${esc(x.bureau)}</td><td>${esc(x.recipient_name)}</td><td>${esc(x.strategy)}</td><td>${esc(x.status)}</td><td>${esc(x.current_round)}</td><td>${esc(x.mailed_date || '')}</td><td>${esc(x.response_due_date || '')}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">None</td></tr>'}</table></div>
+      <div class="card"><h2>Letters (metadata)</h2><table><tr><th>Template</th><th>Round</th><th>Version</th><th>Generated</th><th>Exported</th><th>Mailed</th></tr>
+        ${d.letters.map((l) => `<tr><td>${esc(l.template_type)}</td><td>${esc(l.round_number)}</td><td>${esc(l.version)}${l.superseded_at ? ' (superseded)' : ''}</td><td>${esc(l.generated_at)}</td><td>${esc(l.exported_at || '')}</td><td>${esc(l.mailed_confirmed_at || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">None</td></tr>'}</table></div>
+      <div class="card"><h2>Reports (metadata)</h2><table><tr><th>Bureau</th><th>Report date</th><th>Status</th><th>Uploaded</th><th>Raw file</th></tr>
+        ${d.reports.map((r) => `<tr><td>${esc(r.bureau)}</td><td>${esc(r.report_date || '')}</td><td>${esc(r.parser_status)} ${esc(r.parser_error || '')}</td><td>${esc(r.pulled_at)}</td><td>${r.raw_file_deleted_at ? 'deleted' : 'kept'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">None</td></tr>'}</table></div>
+      <div class="card"><h2>Legal records</h2><table><tr><th>Document</th><th>Version</th><th>Accepted</th><th>IP</th></tr>
+        ${d.legal.map((l) => `<tr><td>${esc(l.doc_type)}</td><td>${esc(l.doc_version)}</td><td>${esc(l.accepted_at)}</td><td>${esc(l.ip_address || '')}</td></tr>`).join('')}</table></div>
+      <div id="err" class="error"></div>`;
+    $('#resend').onclick = async () => { try { await call(`/admin/users/${d.user.id}/resend-legal`, { body: {} }); alert('Queued.'); } catch (e) { $('#err').textContent = e.message; } };
+    const decide = (decision) => async () => { try { await call(`/admin/guarantee/${d.user.id}`, { body: { decision, note: $('#gnote').value } }); lookup(email); } catch (e) { $('#err').textContent = e.message; } };
+    if ($('#approve')) { $('#approve').onclick = decide('approve'); $('#deny').onclick = decide('deny'); }
+  } catch (e) { out.innerHTML = `<div class="card error">${esc(e.message)}</div>`; }
+}
+
+async function renderContent() {
+  const c = await call('/admin/content');
+  $('#app').innerHTML = `
+    <div class="card"><h2>Bureau address book</h2><pre>${esc(JSON.stringify(c.bureau_addresses, null, 2))}</pre>
+      <p class="muted">${c.address_changelog.map(esc).join('<br>')}</p>
+      <p class="muted">Changing an address is a code change with a version bump (supabase/functions/_shared/bureaus.ts). Letters already generated keep the address frozen in their snapshot.</p></div>
+    <div class="card"><h2>Templates ${esc(c.templates.version)}</h2><pre>${esc(JSON.stringify(c.templates.list, null, 2))}</pre></div>
+    <div class="card"><h2>Legal documents (${esc(c.legal.status)})</h2><pre>${esc(JSON.stringify(c.legal.versions, null, 2))}</pre></div>
+    <div class="card"><h2>Parser</h2><p>${esc(c.parser_version)}</p></div>`;
+}
+
+async function renderOutbox() {
+  const { emails } = await call('/admin/outbox');
+  $('#app').innerHTML = `<div class="card"><h2>Email outbox (latest 50)</h2>
+    <p class="muted">Without a Postmark token, emails are marked “logged” instead of sent.</p>
+    <table><tr><th>Created</th><th>Kind</th><th>Subject</th><th>Status</th></tr>
+    ${emails.map((e) => `<tr><td>${esc(e.created_at)}</td><td>${esc(e.kind)}</td><td>${esc(e.subject)}</td><td>${esc(e.status)}${e.last_error ? ` — ${esc(e.last_error)}` : ''}</td></tr>`).join('')}</table></div>`;
+}
+
+if (token) call('/admin/me').then((m) => start(m.staff)).catch(signIn); else signIn();
+</script>
+</body>
+</html>

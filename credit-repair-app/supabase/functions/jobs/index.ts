@@ -14,6 +14,8 @@ import { NON_BUREAU_CHECKIN_DAYS } from '../_shared/deadlines.ts';
 import { runTestCharges, type SubscriptionRow } from '../_shared/services/billing.ts';
 import { removeObject } from '../_shared/storage.ts';
 
+let scope: string | null = null;
+
 interface Due {
   user_id: string;
   email: string;
@@ -49,7 +51,8 @@ async function reminders(sql: Sql, now: Date) {
     select d.user_id, u.email, u.timezone, u.notify_email, d.id as dispute_id, d.recipient_name, d.recipient_type, d.current_round, d.status,
            d.mailed_date, d.response_due_date, d.grace_end_date
     from app.disputes d join app.users u on u.id = d.user_id
-    where d.deleted_at is null and u.deleted_at is null and d.status in ('awaiting_response', 'mailed')`;
+    where d.deleted_at is null and u.deleted_at is null and d.status in ('awaiting_response', 'mailed')
+      and (${scope}::uuid is null or d.user_id = ${scope}::uuid)`;
   for (const d of rows) {
     const today = todayInZone(d.timezone, now);
     const r = d.current_round;
@@ -72,7 +75,8 @@ async function reminders(sql: Sql, now: Date) {
   const ready = await sql<Array<{ letter_id: string; user_id: string; email: string; notify_email: boolean; dispute_id: string; recipient_name: string; generated_at: Date; timezone: string }>>`
     select l.id as letter_id, l.user_id, u.email, u.notify_email, d.id as dispute_id, d.recipient_name, l.generated_at, u.timezone
     from app.letters l join app.disputes d on d.id = l.dispute_id join app.users u on u.id = l.user_id
-    where l.mailed_confirmed_at is null and l.superseded_at is null and l.deleted_at is null and d.deleted_at is null and u.deleted_at is null`;
+    where l.mailed_confirmed_at is null and l.superseded_at is null and l.deleted_at is null and d.deleted_at is null and u.deleted_at is null
+      and (${scope}::uuid is null or l.user_id = ${scope}::uuid)`;
   for (const l of ready) {
     const age = daysBetween(dateInZone(l.generated_at, l.timezone), todayInZone(l.timezone, now));
     if (age >= 3) {
@@ -86,7 +90,7 @@ async function billingCycles(sql: Sql, now: Date) {
   const subs = await sql<Array<SubscriptionRow & { timezone: string }>>`
     select s.*, u.timezone from app.subscriptions s join app.users u on u.id = s.user_id
     where s.is_current and s.provider = 'test' and s.cancelled_at is null and s.first_service_performed_at is not null
-      and s.status in ('active', 'in_3day_window')`;
+      and s.status in ('active', 'in_3day_window') and (${scope}::uuid is null or s.user_id = ${scope}::uuid)`;
   let charged = 0;
   for (const s of subs) charged += await runTestCharges(sql, s, s.timezone, now);
   return charged;
@@ -108,7 +112,8 @@ async function purge(sql: Sql, now: Date) {
   let purged = 0;
   // 30 days after deletion: everything read from reports, support messages, notifications, contact details.
   const due = await sql<Array<{ id: string }>>`
-    select id from app.users where deleted_at is not null and parsed_data_purged_at is null and deleted_at < ${now}::timestamptz - interval '30 days'`;
+    select id from app.users where deleted_at is not null and parsed_data_purged_at is null and deleted_at < ${now}::timestamptz - interval '30 days'
+      and (${scope}::uuid is null or id = ${scope}::uuid)`;
   for (const u of due) {
     await sql.begin(async (tx) => {
       await tx`select set_config('app.purge', 'on', true)`;
@@ -126,7 +131,8 @@ async function purge(sql: Sql, now: Date) {
   }
   // 2 years after the relationship ends: the retained legal records go too.
   const expired = await sql<Array<{ id: string }>>`
-    select id from app.users where deleted_at is not null and parsed_data_purged_at is not null and deleted_at < ${now}::timestamptz - interval '2 years'`;
+    select id from app.users where deleted_at is not null and parsed_data_purged_at is not null and deleted_at < ${now}::timestamptz - interval '2 years'
+      and (${scope}::uuid is null or id = ${scope}::uuid)`;
   for (const u of expired) {
     await sql.begin(async (tx) => {
       await tx`select set_config('app.purge', 'on', true)`;
@@ -162,7 +168,10 @@ Deno.serve(async (req) => {
   const url = new URL(req.url);
   // Tests and local runs may pass ?now=ISO to simulate a later date.
   const nowParam = url.searchParams.get('now');
-  const now = nowParam && Deno.env.get('ALLOW_JOBS_TIME_TRAVEL') === 'true' ? new Date(nowParam) : new Date();
+  const travel = Deno.env.get('ALLOW_JOBS_TIME_TRAVEL') === 'true';
+  const now = nowParam && travel ? new Date(nowParam) : new Date();
+  // Local test runs can limit a time-travel run to one user so other local data isn't touched.
+  scope = travel && /^[0-9a-f-]{36}$/.test(url.searchParams.get('user') ?? '') ? url.searchParams.get('user') : null;
   const sql = db();
   const result = {
     reminders: await reminders(sql, now),

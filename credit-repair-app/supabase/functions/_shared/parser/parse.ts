@@ -155,9 +155,25 @@ function splitCells(cells: string[]): string[] {
   });
 }
 
+const TRAILING_LABELS = LABELS.flatMap((l) => [...l.primary, ...(l.secondary ?? [])]).sort((a, b) => b.length - a.length);
+
+/** Tight columns can glue a label onto the previous value: "PORTFOLIO RECOVERY ASSOCIATES Balance". */
+function splitTrailingLabels(parts: string[]): string[] {
+  const out: string[] = [];
+  parts.forEach((part, i) => {
+    const next = parts[i + 1];
+    const label = next && !isLabelish(next) && !isLabelish(part)
+      ? TRAILING_LABELS.find((l) => part.length > l.length + 2 && part.toLowerCase().endsWith(` ${l.toLowerCase()}`))
+      : undefined;
+    if (label) out.push(part.slice(0, part.length - label.length).trim(), part.slice(part.length - label.length));
+    else out.push(part);
+  });
+  return out;
+}
+
 function pairsOf(cells: string[]): Array<{ key: FieldKey; value: string; confidence: number }> {
   const out: Array<{ key: FieldKey; value: string; confidence: number }> = [];
-  const parts = splitCells(cells);
+  const parts = splitTrailingLabels(splitCells(cells));
   for (let i = 0; i < parts.length; i++) {
     const lv = matchLabelValue(parts[i]);
     if (lv) {
@@ -392,6 +408,7 @@ export function parseLines(lines: Line[], ctx: ParseContext = {}): {
   const personal: ParsedTradeline[] = [];
   let pendingInquiry: string | null = null;
   let personalKind: 'name' | 'address' | 'employer' | null = null;
+  let lastKey: FieldKey | null = null;
   let pendingAddress: string | null = null;
 
   const flush = () => {
@@ -472,6 +489,12 @@ export function parseLines(lines: Line[], ctx: ParseContext = {}): {
 
     // Accounts (any account section, or no section header seen yet).
     const pairs = pairsOf(line.cells);
+    // A creditor address often continues on the next line: "PO BOX 2037" / "WARREN, MI 48090".
+    if (!pairs.length && current && lastKey === 'address' && line.cells.length === 1 && CITY_STATE_ZIP.test(line.cells[0])) {
+      const addr = (current as Draft).fields.address;
+      if (addr) addr.value = `${addr.value}, ${line.cells[0]}`;
+      continue;
+    }
     if (!pairs.length && line.cells.length <= 2 && looksLikeName(line.cells[0]) && upcomingHasAccountLabels(lines, i)) {
       flush();
       current = { name: line.cells[0], nameConfidence: 0.88, section, fields: {}, extra: [] };
@@ -481,6 +504,7 @@ export function parseLines(lines: Line[], ctx: ParseContext = {}): {
       }
       continue;
     }
+    lastKey = pairs.at(-1)?.key ?? (pairs.length ? lastKey : null);
     for (const p of pairs) {
       if (p.key === 'creditor_name' && current && (current as Draft).fields.creditor_name && Object.keys((current as Draft).fields).length > 2) {
         flush();

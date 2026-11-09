@@ -68,7 +68,7 @@ billing.get('/billing', async (c) => {
       : null,
     next_charge: sub && !sub.cancelled_at
       ? sub.next_charge_at
-        ? { label: formatDate(String(sub.next_charge_at).slice(0, 10)) }
+        ? { label: formatDate(new Date(sub.next_charge_at).toISOString().slice(0, 10)) }
         : { label: null, note: sub.first_service_performed_at ? 'Waiting for your App Store purchase to complete.' : 'After your first letter is generated.' }
       : null,
     three_day_window: sub && windowOpen

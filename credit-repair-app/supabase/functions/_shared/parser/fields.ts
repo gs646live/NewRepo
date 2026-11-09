@@ -274,6 +274,7 @@ export function looksLikeName(line: string): boolean {
   const t = line.trim();
   if (t.length < 3 || t.length > 60) return false;
   if (/^(page \d+|\d+ of \d+)$/i.test(t)) return false;
+  if (/\b[A-Z]{2}\s+\d{5}(-\d{4})?\s*$/.test(t)) return false; // "SAN DIEGO, CA 92108" is an address line
   if (isLabelish(t)) return false;
   const letters = (t.match(/[A-Za-z]/g) ?? []).length;
   if (letters < 3 || letters < t.replace(/\s/g, '').length * 0.6) return false;

@@ -189,7 +189,10 @@ export function shortItem(t: Pick<TradelineRow, 'creditor_name' | 'collector_nam
 
 export function titleCase(s: string): string {
   if (s !== s.toUpperCase()) return s;
-  return s.toLowerCase().replace(/\b([a-z])/g, (c) => c.toUpperCase()).replace(/\b(Usa|Na|Llc|Inc|Spv|Ii|Iii|Co)\b/g, (w) => w.toUpperCase());
+  return s
+    .split(/(\s+|\/)/)
+    .map((w) => (/^[A-Z]{1,2}$/.test(w) || /^(USA|LLC|INC|SPV|III|CORP|FSB)$/.test(w) ? w : w.charAt(0) + w.slice(1).toLowerCase()))
+    .join('');
 }
 
 const REASON_PHRASES: Record<ReasonCode, string> = {

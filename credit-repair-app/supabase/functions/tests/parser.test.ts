@@ -70,6 +70,7 @@ async function scoreBureau(bureau: Bureau): Promise<Score> {
       if (a.dofd) check('dofd', match.date_of_first_delinquency === `${a.dofd.slice(0, 7)}-01`);
       check('category', match.item_category === a.category);
       if (a.last4 && bureau !== 'transunion') check('last4', match.account_number_masked === `XXXX${a.last4}`);
+      if (a.address && bureau !== 'equifax') check('address', match.creditor_address === `${a.address[0]}, ${a.address[1]}`);
     }
     s.inquiries += truth.inquiries.length;
     const inquiries = parsed.tradelines.filter((t) => t.item_category === 'hard_inquiry');

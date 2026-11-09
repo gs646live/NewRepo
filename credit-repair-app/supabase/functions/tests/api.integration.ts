@@ -144,8 +144,10 @@ Deno.test({ name: 'API: Phase 1 core loop, CROA order, billing rules', sanitizeR
     const bureau = drafted.disputes.find((d: { recipient: string }) => d.recipient === 'Experian');
     const coll = drafted.disputes.find((d: { recipient: string }) => d.recipient !== 'Experian');
     assert(bureau.letter_id, 'bureau letter generated');
-    assertEquals(coll.letter_id, null, 'collector letter needs an address first');
-    assertEquals(coll.missing.map((m: { field: string }) => m.field), ['collector_address_block']);
+    assert(coll.letter_id, 'collector letter generated with the address printed on the report');
+    const collView = await api.get(`/letters/${coll.letter_id}`);
+    assertMatch(collView.letter.recipient.address[0], /^PO BOX \d+$/);
+    assertMatch(collView.letter.body, /Re: Request for validation of debt/);
     disputeBureau = bureau.dispute_id;
     disputeCollector = coll.dispute_id;
     const after = await sql`select first_service_performed_at, first_charge_at, status from app.subscriptions where user_id = ${user.id}`;
@@ -153,6 +155,10 @@ Deno.test({ name: 'API: Phase 1 core loop, CROA order, billing rules', sanitizeR
     assert(after[0].first_charge_at >= after[0].first_service_performed_at);
     const charges = await sql`select amount_cents, status from app.charges where user_id = ${user.id}`;
     assertEquals(charges.map((c) => [c.amount_cents, c.status]), [[2499, 'succeeded']]);
+    const billing = await api.get('/billing');
+    assert(billing.first_charge.charged);
+    assertMatch(billing.next_charge.label, /^[A-Z][a-z]+ \d{1,2}, \d{4}$/);
+    assertEquals(billing.charges.length, 1);
   });
 
   let letterId = '';
@@ -273,7 +279,7 @@ Deno.test({ name: 'API: billing (a) signup + never upload → never charged; job
   await unauthorized.body?.cancel();
   for (const days of [1, 40, 400]) {
     const at = new Date(Date.now() + days * 86_400_000).toISOString();
-    const res = await fetch(`${BASE}/functions/v1/jobs?now=${encodeURIComponent(at)}`, { method: 'POST', headers: { 'x-jobs-secret': env.JOBS_SECRET } });
+    const res = await fetch(`${BASE}/functions/v1/jobs?now=${encodeURIComponent(at)}&user=${user.id}`, { method: 'POST', headers: { 'x-jobs-secret': env.JOBS_SECRET } });
     assertEquals(res.status, 200, await res.text());
   }
   const charges = await sql`select count(*)::int as n from app.charges where user_id = ${user.id}`;

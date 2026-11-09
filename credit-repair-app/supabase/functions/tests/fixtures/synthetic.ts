@@ -22,6 +22,7 @@ export interface TruthAccount {
   statusText: string;
   typeText: string;
   lates: Record<string, number> | null;
+  address?: [string, string];
 }
 
 export interface Truth {
@@ -97,6 +98,7 @@ export function makeTruth(bureau: Bureau, seed: number): Truth {
       name: unique(COLLECTORS), originalCreditor: unique(COLLECTION_ORIGINALS), last4: last4(), category: 'collection', negative: true,
       balanceCents: int(90, 4800) * 100, opened: date(2021, 2025), dofd: date(2019, 2023),
       statusText: pick(['Collection account', 'Placed for collection', 'Collection']), typeText: 'Collection', lates: null,
+      address: [`PO BOX ${int(1000, 99999)}`, pick(['WARREN, MI 48090', 'NORFOLK, VA 23541', 'SAN DIEGO, CA 92108', 'ST CLOUD, MN 56302'])],
     });
   }
   for (let i = 0, n = int(0, 2); i < n; i++) {
@@ -229,6 +231,10 @@ async function experian(t: Truth, seed: number): Promise<Uint8Array> {
     if (a.originalCreditor) c.row([[54, 'Original creditor'], [150, a.originalCreditor], [330, 'Account type'], [430, a.typeText]]);
     else c.row([[54, 'Account type'], [150, a.typeText], [330, 'Responsibility'], [430, 'Individual']]);
     c.row([[54, 'Date opened'], [150, fmtDate(a.opened, ds)], [330, 'Status'], [430, a.statusText]]);
+    if (a.address) {
+      c.row([[54, 'Address'], [150, a.address[0]]]);
+      c.row([[150, a.address[1]]]);
+    }
     if (a.dofd) c.row([[54, 'Date of first delinquency'], [190, fmtMonth(a.dofd, ds)]]);
     const late = lateLine(a);
     if (late) c.row([[54, 'Payment history'], [150, late]]);
@@ -310,6 +316,7 @@ async function transunion(t: Truth, seed: number): Promise<Uint8Array> {
     const st = a.negative ? `>${a.statusText}<` : a.statusText;
     c.row([[54, `Pay Status: ${st}`], [330, `Date Updated: ${fmtDate(t.reportDate, ds)}`]]);
     if (a.originalCreditor) c.row([[54, `Original Creditor: ${a.originalCreditor}`], [330, 'Loan Type: COLLECTION AGENCY/ATTORNEY']]);
+    if (a.address) c.row([[54, `Address: ${a.address[0]}, ${a.address[1]}`]]);
     else c.row([[54, `Loan Type: ${a.typeText.toUpperCase()}`], [330, 'Responsibility: Individual Account']]);
     if (a.dofd) c.row([[54, `Date of First Delinquency: ${fmtMonth(a.dofd, 0)}`]]);
     const late = lateLine(a);
