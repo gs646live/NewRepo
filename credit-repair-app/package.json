@@ -1,0 +1,23 @@
+{
+  "name": "credit-repair-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DIY credit dispute app: Expo (React Native) iOS app + Supabase backend. See README.md.",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "db:start": "supabase start -x realtime,imgproxy,logflare,vector,supavisor",
+    "db:stop": "supabase stop",
+    "db:reset": "supabase db reset",
+    "functions": "supabase functions serve --env-file supabase/functions/.env",
+    "jobs": "node scripts/run-jobs.mjs",
+    "test": "cd supabase/functions && deno test --allow-env --allow-read --allow-net tests/",
+    "test:api": "cd supabase/functions && deno test --allow-env --allow-read --allow-net --allow-run tests/api.integration.ts",
+    "samples": "cd supabase/functions && deno run --allow-read --allow-write --allow-env tests/fixtures/make-samples.ts ../../samples",
+    "app": "cd app && npx expo start",
+    "web": "cd app && npx expo start --web"
+  },
+  "devDependencies": {
+    "deno": "2.9.6",
+    "supabase": "3.0.0"
+  }
+}
